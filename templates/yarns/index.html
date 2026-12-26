@@ -17,7 +17,7 @@
 
             <ul class="nav nav-tabs mb-3" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="tab-image-btn" data-bs-toggle="tab"
+                    <button class="nav-link {% if not reference_color_hex %}active{% endif %}" id="tab-image-btn" data-bs-toggle="tab"
                             data-bs-target="#tab-image" type="button" role="tab">
                         Upload image
                     </button>
@@ -29,7 +29,7 @@
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="tab-color-btn" data-bs-toggle="tab"
+                    <button class="nav-link {% if reference_color_hex %}active{% endif %}" id="tab-color-btn" data-bs-toggle="tab"
                             data-bs-target="#tab-color" type="button" role="tab">
                         Pick a color
                     </button>
@@ -37,7 +37,7 @@
             </ul>
 
             <div class="tab-content mb-3">
-                <div class="tab-pane fade {% if not reference_color %}show active{% endif %}" id="tab-image" role="tabpanel">
+                <div class="tab-pane fade {% if not reference_color_hex %}show active{% endif %}" id="tab-image" role="tabpanel">
                     <input class="form-control" type="file" id="reference_image"
                            name="reference_image" accept="image/*">
                     <div class="form-text">The dominant non-white color will be extracted and matched.</div>
@@ -179,7 +179,7 @@
     });
 
     // --- pre-fill hidden field when editing search ---
-    if (picker.value && picker.value !== '#3d7ab5') {
+    if ('{{ reference_color_hex|default:""|escapejs }}') {
         hidden.value = picker.value;
     }
 

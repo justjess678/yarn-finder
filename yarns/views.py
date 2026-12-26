@@ -1,8 +1,13 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
+from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_POST
+from PIL import Image, ImageDraw, ImageFont
 
 from color.selector import ColorSelector, color_difference
 from scrapers import SCRAPERS
@@ -10,6 +15,8 @@ from .models import Yarn, YarnType, Favourite
 
 ITEMS_PER_PAGE = 9
 MAX_RESULTS = 200
+# (width, height): wide for link previews, tall 2:3 for Pinterest.
+SWATCH_SIZES = {"preview": (1200, 630), "pin": (1000, 1500)}
 _selector = ColorSelector()
 
 
@@ -23,11 +30,10 @@ def index(request):
         "yarn_types": YarnType.choices,
     }
 
-    if request.GET.get("edit") and (ref_color := request.session.get("reference_color")):
-        r, g, b = ref_color
-        context["reference_color_rgb"] = ref_color
-        context["reference_color_hex"] = f"#{r:02x}{g:02x}{b:02x}"
-        context["filters"] = request.session.get("filters", {})
+    # "Edit search" links here with the current search in the query string.
+    if ref_color := _hex_to_rgb(request.GET.get("color", "")):
+        context["reference_color_hex"] = _rgb_to_hex(ref_color)
+        context["filters"] = _parse_filters(request.GET)
 
     return render(request, "yarns/index.html", context)
 
@@ -42,17 +48,26 @@ def _hex_to_rgb(hex_color: str) -> tuple | None:
         return None
 
 
+def _rgb_to_hex(rgb: tuple) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*rgb)
+
+
+def _search_query(color: tuple, filters: dict) -> str:
+    """Query string that fully describes a search, so its URL can be shared."""
+    return urlencode({"color": _rgb_to_hex(color).lstrip("#"), **filters}, doseq=True)
+
+
 def _all_source_ids():
     return list(SCRAPERS.keys())
 
 
-def _parse_filters(post):
+def _parse_filters(params):
     filters = {}
-    if fiber := post.get("fiber", "").strip():
+    if fiber := params.get("fiber", "").strip():
         filters["fiber"] = fiber
-    if yarn_type := post.get("yarn_type", "").strip():
+    if yarn_type := params.get("yarn_type", "").strip():
         filters["yarn_type"] = yarn_type
-    brands = post.getlist("brands")
+    brands = params.getlist("brands")
     if brands and set(brands) != set(_all_source_ids()):
         filters["brands"] = brands
     return filters
@@ -88,15 +103,15 @@ def search(request):
                 "sources": [cls for cls in SCRAPERS.values() if cls.display_name],
             })
 
-        request.session["reference_color"] = list(reference_color)
-        request.session["filters"] = _parse_filters(request.POST)
-    else:
-        stored = request.session.get("reference_color")
-        if not stored:
-            return redirect("index")
-        reference_color = tuple(stored)
+        # Redirect so the address bar always holds a shareable URL.
+        query = _search_query(reference_color, _parse_filters(request.POST))
+        return redirect(f"{reverse('search')}?{query}")
 
-    filters = request.session.get("filters", {})
+    reference_color = _hex_to_rgb(request.GET.get("color", ""))
+    if not reference_color:
+        return redirect("index")
+
+    filters = _parse_filters(request.GET)
     yarns = _apply_filters(Yarn.objects.exclude(color_r=None), filters)
     source_names = {cls.source_id: cls.display_name for cls in SCRAPERS.values()}
     results = sorted(
@@ -120,13 +135,42 @@ def search(request):
             Favourite.objects.filter(user=request.user).values_list("yarn_id", flat=True)
         )
 
+    query = _search_query(reference_color, filters)
+
     return render(request, "yarns/results.html", {
+        "search_query": query,
+        "share_url": request.build_absolute_uri(f"{reverse('search')}?{query}"),
+        "share_text": f"Yarn matching the colour {_rgb_to_hex(reference_color)} on YarnPalette",
+        "share_image": request.build_absolute_uri(
+            reverse("swatch", args=[_rgb_to_hex(reference_color).lstrip("#")])
+        ),
+        "pin_image": request.build_absolute_uri(
+            reverse("swatch_pin", args=[_rgb_to_hex(reference_color).lstrip("#")])
+        ),
+        "reference_color_hex": _rgb_to_hex(reference_color),
         "page_obj": page_obj,
         "total_count": len(results),
         "reference_color": "rgb({},{},{})".format(*reference_color),
         "filters": filters,
         "fav_ids": fav_ids,
     })
+
+
+@cache_control(public=True, max_age=60 * 60 * 24 * 30)
+def swatch(request, color, shape="preview"):
+    rgb = _hex_to_rgb(color)
+    if not rgb:
+        raise Http404
+    width, height = SWATCH_SIZES[shape]
+    band = height // 6
+    image = Image.new("RGB", (width, height), rgb)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, height - band, width, height), fill="white")
+    draw.text((width // 2, height - band // 2), f"{_rgb_to_hex(rgb)}  ·  YarnPalette",
+              fill="black", anchor="mm", font=ImageFont.load_default(size=52))
+    response = HttpResponse(content_type="image/png")
+    image.save(response, "PNG")
+    return response
 
 
 @login_required

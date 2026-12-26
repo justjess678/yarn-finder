@@ -2,18 +2,67 @@
 
 {% block title %}Yarnpalette - Results{% endblock %}
 
+{% block meta %}
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ share_text }}">
+<meta property="og:description" content="See the closest yarn colour matches.">
+<meta property="og:url" content="{{ share_url }}">
+<meta property="og:image" content="{{ share_image }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+{% endblock %}
+
 {% block content %}
 <div class="d-flex align-items-center mb-3 gap-3">
-    <div class="color-swatch" style="background: {{ reference_color }};" title="Reference color"></div>
+    <div class="color-swatch" style="background: {{ reference_color }};" title="Reference color {{ reference_color_hex }}"></div>
     <div>
         <h1 class="h4 mb-0">Closest matches</h1>
-        <small class="text-muted">{{ total_count }} yarn{{ total_count|pluralize }} compared &mdash; showing page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</small>
+        <small class="text-muted"><span class="font-monospace">{{ reference_color_hex }}</span> &middot; {{ total_count }} yarn{{ total_count|pluralize }} compared &mdash; showing page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</small>
     </div>
     <div class="ms-auto d-flex gap-2">
-        <a href="{% url 'index' %}?edit=1" class="btn btn-outline-dark btn-sm">Edit search</a>
+        <a href="{% url 'index' %}?{{ search_query }}" class="btn btn-outline-dark btn-sm">Edit search</a>
         <a href="{% url 'index' %}" class="btn btn-outline-secondary btn-sm">New search</a>
     </div>
 </div>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <span class="small text-muted">Share:</span>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="copy-link">Copy link</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="native-share">Share&hellip;</button>
+    <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener"
+       href="https://www.facebook.com/sharer/sharer.php?u={{ share_url|urlencode:'' }}">Facebook</a>
+    <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener"
+       href="https://twitter.com/intent/tweet?url={{ share_url|urlencode:'' }}&amp;text={{ share_text|urlencode:'' }}">X</a>
+    <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener"
+       href="https://www.pinterest.com/pin/create/button/?url={{ share_url|urlencode:'' }}&amp;media={{ pin_image|urlencode:'' }}&amp;description={{ share_text|urlencode:'' }}">Pinterest</a>
+    <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener"
+       href="https://www.reddit.com/submit?url={{ share_url|urlencode:'' }}&amp;title={{ share_text|urlencode:'' }}">Reddit</a>
+    <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener"
+       href="https://wa.me/?text={{ share_text|urlencode:'' }}%20{{ share_url|urlencode:'' }}">WhatsApp</a>
+</div>
+
+<script>
+(() => {
+    const url = "{{ share_url|escapejs }}";
+    const text = "{{ share_text|escapejs }}";
+    const copy = document.getElementById("copy-link");
+    copy.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(url);
+            copy.textContent = "Copied!";
+            setTimeout(() => copy.textContent = "Copy link", 2000);
+        } catch {
+            prompt("Copy this link:", url);
+        }
+    });
+    if (navigator.share) {
+        const share = document.getElementById("native-share");
+        share.classList.remove("d-none");
+        share.addEventListener("click", () => navigator.share({title: text, url}).catch(() => {}));
+    }
+})();
+</script>
 
 {% if filters %}
 <div class="d-flex flex-wrap gap-2 mb-3">
@@ -74,7 +123,7 @@ document.querySelectorAll(".star-btn").forEach(btn => {
     <ul class="pagination justify-content-center">
         {% if page_obj.has_previous %}
         <li class="page-item">
-            <a class="page-link" href="{% url 'search' %}?page={{ page_obj.previous_page_number }}">Previous</a>
+            <a class="page-link" href="?{{ search_query }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>
         </li>
         {% else %}
         <li class="page-item disabled"><span class="page-link">Previous</span></li>
@@ -86,7 +135,7 @@ document.querySelectorAll(".star-btn").forEach(btn => {
 
         {% if page_obj.has_next %}
         <li class="page-item">
-            <a class="page-link" href="{% url 'search' %}?page={{ page_obj.next_page_number }}">Next</a>
+            <a class="page-link" href="?{{ search_query }}&amp;page={{ page_obj.next_page_number }}">Next</a>
         </li>
         {% else %}
         <li class="page-item disabled"><span class="page-link">Next</span></li>
